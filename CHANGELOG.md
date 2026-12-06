@@ -6,6 +6,8 @@ The format is intentionally lightweight. Keep entries focused on user-visible be
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-06
+
 - Unify Direct HTTP response integrity, exact canonical finality, pre-dispatch identity callbacks, opt-in stalled-stream reconciliation and phase diagnostics. Read-only recovery does not replay generation; actual stalled-stream recovery remains unexercised live.
 
 ## 0.4.1 - 2026-10-31

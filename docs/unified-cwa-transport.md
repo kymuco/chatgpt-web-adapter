@@ -1,8 +1,8 @@
 # Unified browserless transport
 
 This integration consolidates the tested 0.4.1 transport candidate into the
-CWA repository. Version and published-release metadata are intentionally
-unchanged pending CI and release preparation.
+CWA repository. PR #260 integrated the transport into main; version 0.4.2
+is the staged package version. Publication remains a separate release action.
 
 - Canonical persistent final text requires exact submitted-user lineage,
   a completed final assistant message, and strict finality.
@@ -29,5 +29,6 @@ Evidence before promotion: 2766 broad offline cases passed on Linux with the
 adapted fixtures; 150 focused cases and 88 subtests passed on Windows. Three
 live calls (temporary Instant and two persistent High turns) and a denied
 pre-dispatch callback passed. A real stalled stream did not occur in that
-smoke; actual stalled-stream recovery remains unexercised live. CI for this
-commit is still required. This is not a claim of server-side tool isolation.
+smoke; actual stalled-stream recovery remains unexercised live. The integrated transport passed all 16 GitHub CI jobs at the exact PR head
+`1289ff8d73fbbd1bf3051dc5dae8e467e3200df0` (run 47627552074).
+This is not a claim of server-side tool isolation.

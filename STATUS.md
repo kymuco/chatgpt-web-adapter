@@ -1,6 +1,6 @@
 # Project Status
 
-_Last updated: 2026-10-31 (published v0.4.1; current main also includes PR #256)_
+_Last updated: 2026-12-06 (published v0.4.1; unified transport integrated via PR #260; 0.4.2 staged)_
 
 This is the current release and runtime snapshot. See [README.md](README.md)
 for first use, [docs/quickstart.md](docs/quickstart.md) for setup,
@@ -15,6 +15,8 @@ release date            2026-10-31
 published PyPI version  0.4.1
 release commit          e12b98eb015ae9a0d5b4ed629e96ba8941fc3514
 post-release PR256      b09988e0cd1d9e203eddba62d4b83335c76285f1
+unified transport       f4028ebac354d1a706f31729da6215346aa8b375
+staged package version  0.4.2
 architecture            PR15 provider architecture frozen
 license                 MIT
 python                  3.10–3.14
@@ -31,6 +33,11 @@ added parsing of regular and Project/GPT-scoped ChatGPT conversation URLs.
 It is not present in the published `v0.4.1` wheel and does not yet establish
 authenticated Project read/write E2E in every environment. Main CI passed
 on the merged SHA above.
+
+PR [#260](https://github.com/kymuco/chatgpt-web-adapter/pull/260) unified Direct HTTP
+response integrity, canonical finality, pre-dispatch identity, and opt-in
+stalled-stream recovery. Its 16 CI jobs passed; actual stalled-stream recovery
+remains unexercised live. The 0.4.2 candidate is not yet published.
 
 The v0.4.0 [release](https://github.com/kymuco/chatgpt-web-adapter/releases/tag/v0.4.0)
 and its GPT-6 High-requested three-Markdown Direct HTTP live evidence remain
