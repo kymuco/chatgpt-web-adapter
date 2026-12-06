@@ -1,5 +1,5 @@
 # Original CWA observer tests ported to strict d3/d4b contract.
-# No compatibility bypass in production. See COMPATIBILITY.md.
+# No compatibility bypass in production. See docs/unified-cwa-transport.md.
 from __future__ import annotations
 
 import threading
@@ -10,6 +10,8 @@ import pytest
 
 from chatgpt_web_adapter.direct_stream_reconciliation import (
     StalledStreamReconciler,
+)
+from chatgpt_web_adapter.direct_stream_reconciliation import (
     confirmed_answer as strict_confirmed_answer,
 )
 from chatgpt_web_adapter.exceptions import RequestError
@@ -19,8 +21,12 @@ def confirmed_answer(data, *, user_message_id):
     # Test-only compatibility helper. Production verifier still requires the
     # exact dispatch parent and raises on an invalid proof.
     try:
-        return strict_confirmed_answer(data, conversation_id="chat",
-            user_message_id=user_message_id, parent_message_id="old")
+        return strict_confirmed_answer(
+            data,
+            conversation_id="chat",
+            user_message_id=user_message_id,
+            parent_message_id="old",
+        )
     except (RequestError, ValueError):
         return None
 
@@ -126,7 +132,13 @@ class Reader:
 def test_watchdog_stops_only_after_exact_readback_and_never_posts():
     process, reader = Process(), Reader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.001
+        reader,
+        process,
+        "chat",
+        "user-new",
+        "old",
+        idle_seconds=0.0001,
+        poll_seconds=0.001,
     )
     worker.start()
     assert process.terminated.wait(1)
@@ -142,7 +154,13 @@ def test_watchdog_stops_only_after_exact_readback_and_never_posts():
 def test_watchdog_leaves_unconfirmed_stream_running(status, data):
     process, reader = Process(), Reader(data, status)
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.005
+        reader,
+        process,
+        "chat",
+        "user-new",
+        "old",
+        idle_seconds=0.0001,
+        poll_seconds=0.005,
     )
     worker.start()
     time.sleep(0.04)
@@ -176,7 +194,13 @@ def test_failed_readback_keeps_stream_running():
 
     process, reader = Process(), FailingReader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.005
+        reader,
+        process,
+        "chat",
+        "user-new",
+        "old",
+        idle_seconds=0.0001,
+        poll_seconds=0.005,
     )
     worker.start()
     time.sleep(0.04)
@@ -200,7 +224,13 @@ def test_stopped_worker_cannot_terminate_after_inflight_read():
 
     process, reader = Process(), SlowReader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.001
+        reader,
+        process,
+        "chat",
+        "user-new",
+        "old",
+        idle_seconds=0.0001,
+        poll_seconds=0.001,
     )
     worker.start()
     assert entered.wait(1)

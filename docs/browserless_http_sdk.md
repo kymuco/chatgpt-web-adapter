@@ -50,8 +50,25 @@ measures from the start of `send()` to construction of the streaming request;
 it is not the time to response headers or the first SSE event. It remains
 `None` if that point is not reached. These timings do not alter retries.
 
-For an existing non-temporary conversation, an idle Direct HTTP stream is
-observed independently with read-only status and canonical history requests.
+## Direct HTTP response integrity
+
+The text assembler handles append and replace patches and full message snapshots.
+The final `response.text` is reconstructed from message state. Append-only
+`on_token` callbacks are provisional: a non-prefix revision cannot retract
+previous tokens. Use the final response for delivery. Repeated append text is
+preserved without heuristic deduplication.
+
+For ordinary persistent text turns, `verify_final_text=True` verifies the
+submitted user and current assistant identity against canonical history, even
+if SSE text is empty. Successful verification requires visible nonempty final
+text, `end_turn=True`, and explicit noncontradictory `stop` finality. Ambiguous
+or failed reads fail closed; do not replay the send. Temporary chats and Deep
+Research do not support this option.
+
+With `reconcile_stalled_stream=True` and `verify_final_text=True`, an idle
+Direct HTTP stream for an existing persistent ordinary text conversation with
+an exact bound parent is observed independently with read-only status and
+canonical history requests. This feature is opt-in and excludes media.
 If history confirms the exact submitted user message and its terminal current
 assistant response, CWA can stop the stalled stream and return that answer.
 This does not replay the model request. The `stream_canonical_reconciled` event
@@ -69,7 +86,8 @@ only `conversation_id`, `user_message_id`, `parent_message_id`, and `temporary`;
 it does not contain the prompt or credentials. The callback can persist these
 fields alongside the caller's own durable handoff. If it raises, or the
 identity is unavailable before the streaming request is constructed, the
-main conversation POST is not started. This is an opt-in hook; the caller
+main conversation POST is not started. The callback must return `None`.
+This is an opt-in hook; the caller
 owns storage, security, idempotency and recovery policy.
 
 Bootstrap, preparation, and attachment operations can occur before the callback.

@@ -116,7 +116,9 @@ def verify_canonical_turn(
     message_id: str | None,
 ) -> str:
     """Bounded read-only recovery after one submitted write; never resend."""
-    if not all(isinstance(x, str) and x for x in (conversation_id, user_id, message_id)):
+    if not all(
+        isinstance(x, str) and x for x in (conversation_id, user_id, message_id)
+    ):
         raise _unverified("missing_identity")
     for attempt in range(3):
         try:
@@ -124,19 +126,30 @@ def verify_canonical_turn(
         except RequestError as error:
             # Only transient read failures are retried. Auth and other
             # permanent HTTP errors fail immediately.
-            if attempt == 2 or error.status_code not in (None, 408, 429, 500, 502, 503, 504):
+            if attempt == 2 or error.status_code not in (
+                None,
+                408,
+                429,
+                500,
+                502,
+                503,
+                504,
+            ):
                 raise _unverified("read_failed") from error
         else:
             try:
                 return canonical_turn_text(
-                    payload, conversation_id=conversation_id,
-                    user_id=user_id, message_id=message_id,
+                    payload,
+                    conversation_id=conversation_id,
+                    user_id=user_id,
+                    message_id=message_id,
                 )
             except CanonicalTurnError as error:
                 if attempt == 2 or error.reason not in (
-                    "turn_not_completed_or_not_current", "user_ancestor_missing",
+                    "turn_not_completed_or_not_current",
+                    "user_ancestor_missing",
                     "final_not_visible_or_incomplete",
                 ):
                     raise
-        time.sleep(0.25 * (2 ** attempt))
+        time.sleep(0.25 * (2**attempt))
     raise AssertionError("unreachable canonical verification state")

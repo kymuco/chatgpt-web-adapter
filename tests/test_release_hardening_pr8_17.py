@@ -21,7 +21,9 @@ def test_wheel_extension_check_ignores_user_deployment(
     packaged = tmp_path / "wheel-extension"
     packaged.mkdir()
     monkeypatch.setattr(
-        browser_native_install, "packaged_browser_native_extension_dir", lambda: packaged
+        browser_native_install,
+        "packaged_browser_native_extension_dir",
+        lambda: packaged,
     )
 
     def reject_user_deployment() -> Path:

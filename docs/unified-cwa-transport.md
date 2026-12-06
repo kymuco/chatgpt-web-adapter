@@ -20,6 +20,10 @@ The original CWA test contracts now supply exact dispatch identities and the
 observer fixtures use the stricter parent-bound readback interface. The new
 negative cases cover contradictory identity, missing finality and cancellation.
 No production verification bypass is introduced.
+The response-integrity regressions from PR #259 are retained as a separate
+suite; the positive canonical fixture now supplies the required explicit stop
+marker. The SDK documentation describes both response integrity and opt-in
+stream recovery. Ruff changes follow the CI formatter and import diagnostics.
 
 Evidence before promotion: 2766 broad offline cases passed on Linux with the
 adapted fixtures; 150 focused cases and 88 subtests passed on Windows. Three

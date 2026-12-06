@@ -80,7 +80,10 @@ def test_direct_new_chat_streams_and_retains_conversation_identity(harness):
     assert client._browserless_sending is False
     assert client.last_timing["ttft_seconds"] is not None
     assert client.last_timing["stream_ttft_seconds"] is not None
-    assert client.last_timing["pre_stream_seconds"] >= client.last_timing["bootstrap_seconds"]
+    assert (
+        client.last_timing["pre_stream_seconds"]
+        >= client.last_timing["bootstrap_seconds"]
+    )
     assert client.last_timing["attach_seconds"] is None
     assert client.last_timing["total_seconds"] >= 0
 
@@ -92,19 +95,41 @@ def test_dispatch_identity_exposes_only_minimal_fields(harness, monkeypatch):
 
     def underlying(_self, prompt, **kwargs):
         callback = kwargs["on_event"]
-        callback({"type": "request_payload_prepared", "payload": {
-            "conversation_id": "chat", "parent_message_id": "old",
-            "messages": [{"id": "new", "author": {"role": "user"},
-                          "content": {"parts": ["private prompt"]}}],
-        }})
+        callback(
+            {
+                "type": "request_payload_prepared",
+                "payload": {
+                    "conversation_id": "chat",
+                    "parent_message_id": "old",
+                    "messages": [
+                        {
+                            "id": "new",
+                            "author": {"role": "user"},
+                            "content": {"parts": ["private prompt"]},
+                        }
+                    ],
+                },
+            }
+        )
         callback({"type": "stream_started"})
-        return ChatResponse(text="ok", submitted_user_message_id="new",
-                            conversation=ChatConversation(conversation_id="chat"))
+        return ChatResponse(
+            text="ok",
+            submitted_user_message_id="new",
+            conversation=ChatConversation(conversation_id="chat"),
+        )
 
     monkeypatch.setattr(ChatGPTWebClient, "send", underlying)
-    client.send("private prompt", on_dispatch_identity=identities.append, on_event=events.append)
-    assert identities == [{"conversation_id": "chat", "parent_message_id": "old",
-                           "user_message_id": "new", "temporary": False}]
+    client.send(
+        "private prompt", on_dispatch_identity=identities.append, on_event=events.append
+    )
+    assert identities == [
+        {
+            "conversation_id": "chat",
+            "parent_message_id": "old",
+            "user_message_id": "new",
+            "temporary": False,
+        }
+    ]
     assert "private prompt" not in repr(identities)
     assert len(events) == 2
 
@@ -115,10 +140,15 @@ def test_dispatch_identity_failure_stops_before_stream(harness, monkeypatch):
 
     def underlying(_self, prompt, **kwargs):
         callback = kwargs["on_event"]
-        callback({"type": "request_payload_prepared", "payload": {
-            "parent_message_id": "old",
-            "messages": [{"id": "new", "author": {"role": "user"}}],
-        }})
+        callback(
+            {
+                "type": "request_payload_prepared",
+                "payload": {
+                    "parent_message_id": "old",
+                    "messages": [{"id": "new", "author": {"role": "user"}}],
+                },
+            }
+        )
         stages.append("stream")
         return ChatResponse(text="ok")
 
@@ -137,14 +167,28 @@ def test_dispatch_identity_missing_fails_before_stream(harness):
         client.send("synthetic", on_dispatch_identity=lambda identity: None)
 
 
-@pytest.mark.parametrize("messages", [[], [{"author": {"role": "user"}}],
-    [{"id": "a", "author": {"role": "user"}},
-     {"id": "b", "author": {"role": "user"}}]])
-def test_dispatch_identity_rejects_missing_or_multiple_users(harness, monkeypatch, messages):
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [],
+        [{"author": {"role": "user"}}],
+        [
+            {"id": "a", "author": {"role": "user"}},
+            {"id": "b", "author": {"role": "user"}},
+        ],
+    ],
+)
+def test_dispatch_identity_rejects_missing_or_multiple_users(
+    harness, monkeypatch, messages
+):
     client, _, _ = harness
+
     def underlying(_self, prompt, **kwargs):
-        kwargs["on_event"]({"type": "request_payload_prepared", "payload": {"messages": messages}})
+        kwargs["on_event"](
+            {"type": "request_payload_prepared", "payload": {"messages": messages}}
+        )
         raise AssertionError("should stop before POST")
+
     monkeypatch.setattr(ChatGPTWebClient, "send", underlying)
     with pytest.raises(RequestError, match="dispatch identity"):
         client.send("synthetic", on_dispatch_identity=lambda identity: None)
@@ -193,7 +237,9 @@ def test_attach_failure_retains_phase_timing_and_never_dispatches(harness, monke
     assert calls == []
 
 
-def test_bootstrap_failure_retains_phase_timing_and_never_dispatches(harness, monkeypatch):
+def test_bootstrap_failure_retains_phase_timing_and_never_dispatches(
+    harness, monkeypatch
+):
     client, calls, _ = harness
     monkeypatch.setattr(
         "chatgpt_web_adapter.browserless_http.bootstrap_web_session", lambda _: False

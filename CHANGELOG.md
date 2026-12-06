@@ -6,6 +6,8 @@ The format is intentionally lightweight. Keep entries focused on user-visible be
 
 ## Unreleased
 
+- Unify Direct HTTP response integrity, exact canonical finality, pre-dispatch identity callbacks, opt-in stalled-stream reconciliation and phase diagnostics. Read-only recovery does not replay generation; actual stalled-stream recovery remains unexercised live.
+
 ## 0.4.1 - 2026-10-31
 
 - CLI error observability: label ordinary text-mode Direct HTTP transport failures with a bounded, non-secret phase; JSON and console statuses preserve fail-closed, no-retry semantics. Document that `doctor`, `status`, `capabilities`, and `messages` remain legacy product-runtime inspections, not Direct HTTP write-health checks.

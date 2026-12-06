@@ -2828,7 +2828,11 @@ class ChatGPTWebClient:
             if callable(start_reconciler):
                 try:
                     stream_reconciler = start_reconciler(
-                        process, conversation_id, user_message_id, parent_message_id, temporary
+                        process,
+                        conversation_id,
+                        user_message_id,
+                        parent_message_id,
+                        temporary,
                     )
                 except Exception:
                     # Observer failure does not authorize another generation.
@@ -2979,22 +2983,29 @@ class ChatGPTWebClient:
                 body_text = b"".join(error_body).decode("utf-8", errors="replace")
                 error_text = f"backend status={status}: {body_text[:300]}"
                 raise RequestError(error_text)
-            reconciled = stream_reconciler.result if stream_reconciler is not None else None
+            reconciled = (
+                stream_reconciler.result if stream_reconciler is not None else None
+            )
             if reconciled is not None:
                 if status != 200 or state.get("conversation_id") != conversation_id:
-                    raise RequestError("stalled stream reconciliation identity or HTTP status mismatch")
+                    raise RequestError(
+                        "stalled stream reconciliation identity or HTTP status mismatch"
+                    )
                 streamed_text = "".join(full_chunks)
                 prefix_matches = reconciled.text.startswith(streamed_text)
                 if prefix_matches:
-                    record_token(reconciled.text[len(streamed_text):])
+                    record_token(reconciled.text[len(streamed_text) :])
                 # The returned text, unlike already-emitted tokens, can be corrected.
                 state["_browserless_final_text"] = reconciled.text
                 state["message_id"] = reconciled.message_id
                 state["parent_message_id"] = reconciled.message_id
                 state["finish_reason"] = "stop"
                 state["handoff_recovery_mode"] = "stalled_stream_canonical"
-                self._emit_event(on_event, "stream_canonical_reconciled",
-                                 emitted_suffix=prefix_matches)
+                self._emit_event(
+                    on_event,
+                    "stream_canonical_reconciled",
+                    emitted_suffix=prefix_matches,
+                )
             elif return_code != 0:
                 error_text = f"curl failed: {stderr_text.strip() or return_code}"
                 raise RequestError(error_text)

@@ -68,6 +68,7 @@ def fetch_protocol_module(curl: str, destination: Path) -> None:
 
 def _prepared_dispatch_identity(payload: Any, temporary: bool) -> dict[str, Any]:
     """Extract only the minimal IDs of the actual prepared generation payload."""
+
     def valid_id(value):
         return isinstance(value, str) and bool(value) and value.strip() == value
 
@@ -76,9 +77,13 @@ def _prepared_dispatch_identity(payload: Any, temporary: bool) -> dict[str, Any]
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise RequestError("dispatch identity messages unavailable")
-    users = [item for item in messages if isinstance(item, dict)
-             and isinstance(item.get("author"), dict)
-             and item["author"].get("role") == "user"]
+    users = [
+        item
+        for item in messages
+        if isinstance(item, dict)
+        and isinstance(item.get("author"), dict)
+        and item["author"].get("role") == "user"
+    ]
     if len(users) != 1 or messages[-1] is not users[0]:
         raise RequestError("dispatch identity requires exactly one final user message")
     user = users[0].get("id")
@@ -91,10 +96,17 @@ def _prepared_dispatch_identity(payload: Any, temporary: bool) -> dict[str, Any]
     if temporary:
         if payload.get("history_and_training_disabled") is not True:
             raise RequestError("dispatch identity temporary flag mismatch")
-    elif "history_and_training_disabled" in payload and payload["history_and_training_disabled"] is not False:
+    elif (
+        "history_and_training_disabled" in payload
+        and payload["history_and_training_disabled"] is not False
+    ):
         raise RequestError("dispatch identity temporary flag mismatch")
-    return {"conversation_id": chat, "user_message_id": user,
-            "parent_message_id": parent, "temporary": temporary}
+    return {
+        "conversation_id": chat,
+        "user_message_id": user,
+        "parent_message_id": parent,
+        "temporary": temporary,
+    }
 
 
 class BrowserlessHTTPClient(ChatGPTWebClient):
@@ -487,21 +499,38 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
             return time.perf_counter() - started
 
     def _start_stalled_stream_reconciler(
-        self, process: Any, conversation_id: str | None,
-        user_message_id: str, parent_message_id: str, temporary: bool,
+        self,
+        process: Any,
+        conversation_id: str | None,
+        user_message_id: str,
+        parent_message_id: str,
+        temporary: bool,
     ) -> Any:
-        if not getattr(self, "_reconcile_stalled_stream", False) or temporary or not conversation_id:
+        if (
+            not getattr(self, "_reconcile_stalled_stream", False)
+            or temporary
+            or not conversation_id
+        ):
             return None
         from .direct_stream_reconciliation import StalledStreamReconciler
 
         # Separate reader: no mutation of writer cookies, no auth refresh/persist.
         reader = ChatGPTWebClient(
-            auth=copy.deepcopy(self.auth), auth_file=self.auth_file,
-            timeout=10, curl_bin=self.curl_bin, auto_refresh_auth=False,
-            persist_refreshed_auth=False, auto_login=False, auto_sentinel=False,
+            auth=copy.deepcopy(self.auth),
+            auth_file=self.auth_file,
+            timeout=10,
+            curl_bin=self.curl_bin,
+            auto_refresh_auth=False,
+            persist_refreshed_auth=False,
+            auto_login=False,
+            auto_sentinel=False,
         )
         reconciler = StalledStreamReconciler(
-            reader, process, conversation_id, user_message_id, parent_message_id,
+            reader,
+            process,
+            conversation_id,
+            user_message_id,
+            parent_message_id,
         )
         reconciler.start()
         return reconciler
@@ -540,10 +569,15 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
         if type(reconcile_stalled_stream) is not bool:
             raise TypeError("reconcile_stalled_stream must be bool")
         if reconcile_stalled_stream and (
-            not verify_final_text or temporary or deep_research or media is not None
+            not verify_final_text
+            or temporary
+            or deep_research
+            or media is not None
             or conversation is None
         ):
-            raise ValueError("stalled stream reconciliation requires a verified existing persistent text turn")
+            raise ValueError(
+                "stalled stream reconciliation requires a verified existing persistent text turn"
+            )
         if verify_final_text and (temporary or deep_research):
             raise ValueError("verify_final_text requires a persistent ordinary turn")
         if deep_research:
@@ -568,7 +602,9 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
             }
             try:
                 if not bootstrap_web_session(self):
-                    raise RequestError("HTTP bootstrap did not establish device context")
+                    raise RequestError(
+                        "HTTP bootstrap did not establish device context"
+                    )
             finally:
                 self.last_timing["bootstrap_seconds"] = time.perf_counter() - start
             if isinstance(conversation, str):
@@ -576,18 +612,24 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
                 try:
                     conversation = self.attach_conversation(conversation).conversation
                 finally:
-                    self.last_timing["attach_seconds"] = time.perf_counter() - attach_start
+                    self.last_timing["attach_seconds"] = (
+                        time.perf_counter() - attach_start
+                    )
             expected_edge = None
             if reconcile_stalled_stream:
                 bound = self._conversation_to_dict(conversation)
                 if isinstance(bound, dict):
                     chat = bound.get("conversation_id")
                     parent = bound.get("parent_message_id") or bound.get("message_id")
-                    if all(isinstance(value, str) and value and value.strip() == value
-                           for value in (chat, parent)):
+                    if all(
+                        isinstance(value, str) and value and value.strip() == value
+                        for value in (chat, parent)
+                    ):
                         expected_edge = (chat, parent)
                 if expected_edge is None:
-                    raise ValueError("stalled stream reconciliation requires an exact conversation and parent")
+                    raise ValueError(
+                        "stalled stream reconciliation requires an exact conversation and parent"
+                    )
             stream_start = None
 
             def token_callback(text):
@@ -604,24 +646,41 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
 
             def event_callback(event):
                 nonlocal stream_start, dispatch_identity
-                if (on_dispatch_identity is not None or reconcile_stalled_stream) and event.get("type") == "request_payload_prepared":
+                if (
+                    on_dispatch_identity is not None or reconcile_stalled_stream
+                ) and event.get("type") == "request_payload_prepared":
                     if dispatch_identity is not None:
                         raise RequestError("duplicate dispatch identity event")
-                    identity = _prepared_dispatch_identity(event.get("payload"), temporary)
+                    identity = _prepared_dispatch_identity(
+                        event.get("payload"), temporary
+                    )
                     # The pinned legacy transport emits this synchronously before
                     # constructing and starting the main generation POST. Only
                     # a normal None return allows it to proceed. A caller that
                     # needs durable ACK must commit its own journal here.
-                    if reconcile_stalled_stream and (
-                        identity["conversation_id"], identity["parent_message_id"]
-                    ) != expected_edge:
-                        raise RequestError("stalled stream reconciliation dispatch edge mismatch")
-                    if on_dispatch_identity is not None and on_dispatch_identity(dict(identity)) is not None:
-                        raise RequestError("dispatch identity callback must return None")
+                    if (
+                        reconcile_stalled_stream
+                        and (identity["conversation_id"], identity["parent_message_id"])
+                        != expected_edge
+                    ):
+                        raise RequestError(
+                            "stalled stream reconciliation dispatch edge mismatch"
+                        )
+                    if (
+                        on_dispatch_identity is not None
+                        and on_dispatch_identity(dict(identity)) is not None
+                    ):
+                        raise RequestError(
+                            "dispatch identity callback must return None"
+                        )
                     dispatch_identity = identity
                 if event.get("type") == "stream_started":
-                    if (on_dispatch_identity is not None or reconcile_stalled_stream) and dispatch_identity is None:
-                        raise RequestError("dispatch identity not acknowledged before stream")
+                    if (
+                        on_dispatch_identity is not None or reconcile_stalled_stream
+                    ) and dispatch_identity is None:
+                        raise RequestError(
+                            "dispatch identity not acknowledged before stream"
+                        )
                     stream_start = time.perf_counter()
                     # Request construction, not receipt of SSE.
                     self.last_timing["pre_stream_seconds"] = stream_start - start
@@ -656,19 +715,33 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
                     if on_dispatch_identity is not None or reconcile_stalled_stream:
                         if dispatch_identity is None:
                             raise RequestError("dispatch identity event missing")
-                        if response.submitted_user_message_id != dispatch_identity["user_message_id"]:
-                            raise RequestError("response differs from dispatch user identity")
+                        if (
+                            response.submitted_user_message_id
+                            != dispatch_identity["user_message_id"]
+                        ):
+                            raise RequestError(
+                                "response differs from dispatch user identity"
+                            )
                         expected_chat = dispatch_identity["conversation_id"]
-                        if expected_chat is not None and response.conversation.conversation_id != expected_chat:
-                            raise RequestError("response differs from dispatch conversation identity")
+                        if (
+                            expected_chat is not None
+                            and response.conversation.conversation_id != expected_chat
+                        ):
+                            raise RequestError(
+                                "response differs from dispatch conversation identity"
+                            )
                     if verify_final_text:
                         identity = response.conversation
                         read = self._get_conversation_payload
-                        reconciled = (reconcile_stalled_stream and
-                                      response.request.handoff_recovery_mode == "stalled_stream_canonical")
+                        reconciled = (
+                            reconcile_stalled_stream
+                            and response.request.handoff_recovery_mode
+                            == "stalled_stream_canonical"
+                        )
                         if reconciled:
                             from .direct_stream_reconciliation import confirmed_answer
                             from .response_integrity import CanonicalTurnError
+
                             last_payload = None
 
                             def read(cid):
@@ -687,14 +760,22 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
                             # and exact answer, not merely reuse the observer's snapshot.
                             try:
                                 confirmed = confirmed_answer(
-                                    last_payload, conversation_id=identity.conversation_id,
+                                    last_payload,
+                                    conversation_id=identity.conversation_id,
                                     user_message_id=response.submitted_user_message_id,
-                                    parent_message_id=dispatch_identity["parent_message_id"],
+                                    parent_message_id=dispatch_identity[
+                                        "parent_message_id"
+                                    ],
                                 )
                             except Exception as exc:
-                                raise CanonicalTurnError("reconciled_edge_changed") from exc
-                            if (confirmed.message_id != identity.message_id or
-                                confirmed.text != final_text or final_text != response.text):
+                                raise CanonicalTurnError(
+                                    "reconciled_edge_changed"
+                                ) from exc
+                            if (
+                                confirmed.message_id != identity.message_id
+                                or confirmed.text != final_text
+                                or final_text != response.text
+                            ):
                                 raise CanonicalTurnError("reconciled_answer_changed")
                         response.text = final_text
                     return response
