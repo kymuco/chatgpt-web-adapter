@@ -270,7 +270,7 @@ def test_project_metadata_points_to_current_repository_docs() -> None:
     project = data["project"]
     urls = project["urls"]
 
-    assert project["version"] == "0.4.1"
+    assert project["version"] == "0.4.2"
     assert project["description"] == (
         "Local Python SDK and CLI bridge for authenticated consumer AI web products "
         "and hosted capabilities."
