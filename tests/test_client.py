@@ -842,7 +842,8 @@ def test_interrupted_stream_uses_confirmed_readback_without_duplicate_tokens(
         Path(command[command.index("-D") + 1]).write_text("HTTP/1.1 200 OK\r\n\r\n")
         return FakeProcess()
 
-    def start(process, conversation_id, user_message_id, temporary):
+    def start(process, conversation_id, user_message_id, parent_message_id, temporary):
+        assert parent_message_id == "old"
         observations.append((conversation_id, user_message_id, temporary))
         return SimpleNamespace(
             result=ReconciledAnswer("assistant-new", canonical_text),

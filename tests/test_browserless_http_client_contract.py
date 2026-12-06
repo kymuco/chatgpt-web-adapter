@@ -1,3 +1,5 @@
+# Original CWA contract tests, with two dispatch fixtures made identity-complete.
+# Original source remains unchanged; see COMPATIBILITY.md.
 """Contract regressions for the experimental HTTP client, without live writes.
 
 Keep private protocol, browser-backed paths and Qwen out of this suite.
@@ -96,7 +98,8 @@ def test_dispatch_identity_exposes_only_minimal_fields(harness, monkeypatch):
                           "content": {"parts": ["private prompt"]}}],
         }})
         callback({"type": "stream_started"})
-        return ChatResponse(text="ok")
+        return ChatResponse(text="ok", submitted_user_message_id="new",
+                            conversation=ChatConversation(conversation_id="chat"))
 
     monkeypatch.setattr(ChatGPTWebClient, "send", underlying)
     client.send("private prompt", on_dispatch_identity=identities.append, on_event=events.append)
@@ -113,6 +116,7 @@ def test_dispatch_identity_failure_stops_before_stream(harness, monkeypatch):
     def underlying(_self, prompt, **kwargs):
         callback = kwargs["on_event"]
         callback({"type": "request_payload_prepared", "payload": {
+            "parent_message_id": "old",
             "messages": [{"id": "new", "author": {"role": "user"}}],
         }})
         stages.append("stream")

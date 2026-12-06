@@ -1,14 +1,28 @@
+# Original CWA observer tests ported to strict d3/d4b contract.
+# No compatibility bypass in production. See COMPATIBILITY.md.
 from __future__ import annotations
 
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from chatgpt_web_adapter.direct_stream_reconciliation import (
     StalledStreamReconciler,
-    confirmed_answer,
+    confirmed_answer as strict_confirmed_answer,
 )
+from chatgpt_web_adapter.exceptions import RequestError
+
+
+def confirmed_answer(data, *, user_message_id):
+    # Test-only compatibility helper. Production verifier still requires the
+    # exact dispatch parent and raises on an invalid proof.
+    try:
+        return strict_confirmed_answer(data, conversation_id="chat",
+            user_message_id=user_message_id, parent_message_id="old")
+    except (RequestError, ValueError):
+        return None
 
 
 def payload(*, user="user-new", final="answer", end_turn=True, channel="final"):
@@ -100,7 +114,9 @@ class Reader:
 
     def _json_request(self, method, url, body, headers):
         self.calls.append(method)
-        return 200, {"status": self.status}
+        if url.endswith("/stream_status"):
+            return 200, {"status": self.status}
+        return 200, self.data
 
     def _get_conversation_payload(self, _):
         self.calls.append("GET")
@@ -110,7 +126,7 @@ class Reader:
 def test_watchdog_stops_only_after_exact_readback_and_never_posts():
     process, reader = Process(), Reader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", idle_seconds=0, poll_seconds=0.001
+        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.001
     )
     worker.start()
     assert process.terminated.wait(1)
@@ -126,7 +142,7 @@ def test_watchdog_stops_only_after_exact_readback_and_never_posts():
 def test_watchdog_leaves_unconfirmed_stream_running(status, data):
     process, reader = Process(), Reader(data, status)
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", idle_seconds=0, poll_seconds=0.005
+        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.005
     )
     worker.start()
     time.sleep(0.04)
@@ -140,7 +156,7 @@ def test_watchdog_leaves_unconfirmed_stream_running(status, data):
 def test_active_stream_is_not_polled():
     process, reader = Process(), Reader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", idle_seconds=10, poll_seconds=0.005
+        reader, process, "chat", "user-new", "old", idle_seconds=10, poll_seconds=0.005
     )
     worker.start()
     time.sleep(0.04)
@@ -152,13 +168,15 @@ def test_active_stream_is_not_polled():
 
 def test_failed_readback_keeps_stream_running():
     class FailingReader(Reader):
-        def _get_conversation_payload(self, _):
-            self.calls.append("GET")
-            raise TimeoutError("read timed out")
+        def _json_request(self, method, url, body, headers):
+            if not url.endswith("/stream_status"):
+                self.calls.append(method)
+                raise TimeoutError("read timed out")
+            return super()._json_request(method, url, body, headers)
 
     process, reader = Process(), FailingReader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", idle_seconds=0, poll_seconds=0.005
+        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.005
     )
     worker.start()
     time.sleep(0.04)
@@ -173,14 +191,16 @@ def test_stopped_worker_cannot_terminate_after_inflight_read():
     entered, release = threading.Event(), threading.Event()
 
     class SlowReader(Reader):
-        def _get_conversation_payload(self, _):
-            entered.set()
-            assert release.wait(1)
-            return self.data
+        def _json_request(self, method, url, body, headers):
+            if not url.endswith("/stream_status"):
+                entered.set()
+                assert release.wait(1)
+                return 200, self.data
+            return super()._json_request(method, url, body, headers)
 
     process, reader = Process(), SlowReader(payload())
     worker = StalledStreamReconciler(
-        reader, process, "chat", "user-new", idle_seconds=0, poll_seconds=0.001
+        reader, process, "chat", "user-new", "old", idle_seconds=0.0001, poll_seconds=0.001
     )
     worker.start()
     assert entered.wait(1)
@@ -189,3 +209,103 @@ def test_stopped_worker_cannot_terminate_after_inflight_read():
     worker.thread.join(1)
     assert worker.result is None
     assert not process.terminated.is_set()
+
+
+def test_small_page_widens_only_when_exact_user_is_missing():
+    short = payload()
+    del short["mapping"]["user-new"]
+    del short["mapping"]["old"]
+    short["page_info"] = {"has_previous_page": True}
+    long = payload()
+
+    class PagedReader(Reader):
+        hints = []
+
+        def _json_request(self, method, url, body, headers):
+            hint = int(parse_qs(urlsplit(url).query)["num_turns"][0])
+            self.hints.append(hint)
+            return 200, short if hint == 5 else long
+
+    reader = PagedReader(None)
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    answer = worker._read_current_branch({})
+    assert answer is not None and answer.message_id == "assistant-new"
+    assert reader.hints == [5, 10]
+
+
+def test_visible_unfinished_user_does_not_trigger_larger_reads():
+    data = payload(end_turn=False)
+    data["page_info"] = {"has_previous_page": True}
+
+    class PagedReader(Reader):
+        def _json_request(self, method, url, body, headers):
+            self.calls.append(int(parse_qs(urlsplit(url).query)["num_turns"][0]))
+            return 200, data
+
+    reader = PagedReader(None)
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    assert worker._read_current_branch({}) is None
+    assert reader.calls == [5]
+
+
+def test_complete_small_page_absent_user_is_not_proof():
+    data = payload(user="old-user")
+    data["page_info"] = {"has_previous_page": False}
+    reader = Reader(data)
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    assert worker._read_current_branch({}) is None
+    assert reader.calls == ["GET"]
+
+
+def test_legacy_endpoint_fallback_remains_available():
+    class LegacyReader(Reader):
+        def _json_request(self, method, url, body, headers):
+            self.calls.append(method)
+            return (404, None) if "/conversations/" in url else (200, self.data)
+
+    reader = LegacyReader(payload())
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    answer = worker._read_current_branch({})
+    assert answer is not None and answer.message_id == "assistant-new"
+    assert reader.calls == ["GET", "GET"]
+
+
+def test_small_page_timeout_tries_next_bounded_read_only_hint():
+    class TimeoutReader(Reader):
+        def _json_request(self, method, url, body, headers):
+            hint = int(parse_qs(urlsplit(url).query)["num_turns"][0])
+            self.calls.append((method, hint))
+            if hint == 5:
+                raise RequestError("timeout", request_stage="transport_timeout")
+            return 200, self.data
+
+    reader = TimeoutReader(payload())
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    answer = worker._read_current_branch({})
+    assert answer is not None and answer.message_id == "assistant-new"
+    assert reader.calls == [("GET", 5), ("GET", 10)]
+
+
+def test_all_read_timeouts_are_bounded_and_do_not_prove_completion():
+    class TimeoutReader(Reader):
+        def _json_request(self, method, url, body, headers):
+            self.calls.append(int(parse_qs(urlsplit(url).query)["num_turns"][0]))
+            raise RequestError("timeout", request_stage="transport_timeout")
+
+    reader = TimeoutReader(None)
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    assert worker._read_current_branch({}) is None
+    assert reader.calls == [5, 10, 20]
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_auth_and_throttle_responses_do_not_cascade(status):
+    class ErrorReader(Reader):
+        def _json_request(self, method, url, body, headers):
+            self.calls.append(method)
+            return status, None
+
+    reader = ErrorReader(None)
+    worker = StalledStreamReconciler(reader, Process(), "chat", "user-new", "old")
+    assert worker._read_current_branch({}) is None
+    assert reader.calls == ["GET"]
