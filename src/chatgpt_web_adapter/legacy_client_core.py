@@ -2122,7 +2122,11 @@ class ChatGPTWebClient:
             if return_code != 0:
                 error_text = f"curl failed: {stderr_text.strip() or return_code}"
                 raise RequestError(error_text)
-            return latest_conversation_id, latest_message_id, "".join(full_chunks)
+            return (
+                latest_conversation_id,
+                latest_message_id,
+                state.get("_browserless_final_text", "".join(full_chunks)),
+            )
         finally:
             self._write_debug_trace(
                 "stream",
@@ -2785,6 +2789,7 @@ class ChatGPTWebClient:
         return_code = 0
         error_text: str | None = None
         raw_events: list[str] = []
+        stream_reconciler = None
         with tempfile.NamedTemporaryFile(delete=False) as header_file:
             header_path = header_file.name
         try:
@@ -2819,9 +2824,24 @@ class ChatGPTWebClient:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
+            start_reconciler = getattr(self, "_start_stalled_stream_reconciler", None)
+            if callable(start_reconciler):
+                try:
+                    stream_reconciler = start_reconciler(
+                        process,
+                        conversation_id,
+                        user_message_id,
+                        parent_message_id,
+                        temporary,
+                    )
+                except Exception:
+                    # Observer failure does not authorize another generation.
+                    stream_reconciler = None
             error_body: list[bytes] = []
             assert process.stdout is not None
             for raw_line in iter(process.stdout.readline, b""):
+                if stream_reconciler is not None:
+                    stream_reconciler.activity()
                 if len(error_body) < 64:
                     error_body.append(raw_line)
                 if not raw_line.startswith(b"data: "):
@@ -2952,6 +2972,8 @@ class ChatGPTWebClient:
             if process.stderr is not None:
                 stderr_text = process.stderr.read().decode("utf-8", errors="replace")
             return_code = process.wait()
+            if stream_reconciler is not None:
+                stream_reconciler.stop()
             header_text = Path(header_path).read_text(
                 encoding="utf-8", errors="replace"
             )
@@ -2961,10 +2983,35 @@ class ChatGPTWebClient:
                 body_text = b"".join(error_body).decode("utf-8", errors="replace")
                 error_text = f"backend status={status}: {body_text[:300]}"
                 raise RequestError(error_text)
-            if return_code != 0:
+            reconciled = (
+                stream_reconciler.result if stream_reconciler is not None else None
+            )
+            if reconciled is not None:
+                if status != 200 or state.get("conversation_id") != conversation_id:
+                    raise RequestError(
+                        "stalled stream reconciliation identity or HTTP status mismatch"
+                    )
+                streamed_text = "".join(full_chunks)
+                prefix_matches = reconciled.text.startswith(streamed_text)
+                if prefix_matches:
+                    record_token(reconciled.text[len(streamed_text) :])
+                # The returned text, unlike already-emitted tokens, can be corrected.
+                state["_browserless_final_text"] = reconciled.text
+                state["message_id"] = reconciled.message_id
+                state["parent_message_id"] = reconciled.message_id
+                state["finish_reason"] = "stop"
+                state["handoff_recovery_mode"] = "stalled_stream_canonical"
+                self._emit_event(
+                    on_event,
+                    "stream_canonical_reconciled",
+                    emitted_suffix=prefix_matches,
+                )
+            elif return_code != 0:
                 error_text = f"curl failed: {stderr_text.strip() or return_code}"
                 raise RequestError(error_text)
         finally:
+            if stream_reconciler is not None:
+                stream_reconciler.stop()
             self._write_debug_trace(
                 "stream",
                 {
@@ -2995,7 +3042,7 @@ class ChatGPTWebClient:
                     pass
 
         total_latency = time.perf_counter() - started_at
-        recovered_text = "".join(full_chunks)
+        recovered_text = state.get("_browserless_final_text", "".join(full_chunks))
         recovered_conversation_id = state.get("conversation_id")
         recovered_message_id = state.get("message_id") or state.get("parent_message_id")
         recovered_observed_model = state.get("observed_model")
@@ -3157,6 +3204,7 @@ class ChatGPTWebClient:
         return ChatResponse(
             text=recovered_text,
             title=title_update,
+            submitted_user_message_id=user_message_id,
             conversation=ChatConversation(
                 conversation_id=recovered_conversation_id,
                 message_id=recovered_message_id,

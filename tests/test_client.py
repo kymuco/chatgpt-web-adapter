@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import io
 import base64
+import io
 import json
 import shutil
 import threading
@@ -11,25 +11,36 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Iterator
 
+import pytest
+
 import chatgpt_web_adapter as adapter
 import chatgpt_web_adapter.client as client_mod
-import pytest
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 40
 
 
 def _resume_topic_token(topic_id: str = "conversation-turn-123") -> str:
-    header = base64.urlsafe_b64encode(json.dumps({"alg": "ES256", "typ": "JWT"}).encode("utf-8")).decode("ascii").rstrip("=")
-    payload = base64.urlsafe_b64encode(
-        json.dumps(
-            {
-                "turn_topic_id": topic_id,
-                "conduit_uuid": "conduit-123",
-                "conduit_location": "10.0.0.1:8305",
-                "cluster": "unified-123",
-            }
-        ).encode("utf-8")
-    ).decode("ascii").rstrip("=")
+    header = (
+        base64.urlsafe_b64encode(
+            json.dumps({"alg": "ES256", "typ": "JWT"}).encode("utf-8")
+        )
+        .decode("ascii")
+        .rstrip("=")
+    )
+    payload = (
+        base64.urlsafe_b64encode(
+            json.dumps(
+                {
+                    "turn_topic_id": topic_id,
+                    "conduit_uuid": "conduit-123",
+                    "conduit_location": "10.0.0.1:8305",
+                    "cluster": "unified-123",
+                }
+            ).encode("utf-8")
+        )
+        .decode("ascii")
+        .rstrip("=")
+    )
     return f"{header}.{payload}.signature"
 
 
@@ -88,17 +99,24 @@ def _live_like_stream_events(
         },
         {"type": "title_generation", "title": title},
         {"type": "delta_encoding", "encoding": "v1"},
-        {"type": "message_marker", "conversation_id": conversation_id, "message_id": assistant_message_id},
+        {
+            "type": "message_marker",
+            "conversation_id": conversation_id,
+            "message_id": assistant_message_id,
+        },
         {
             "v": [
-                *(
-                    {"p": "/message/content/parts/0", "v": part}
-                    for part in text_parts
-                ),
-                {"p": "/message/metadata", "v": {"finish_details": {"type": finish_reason}}},
+                *({"p": "/message/content/parts/0", "v": part} for part in text_parts),
+                {
+                    "p": "/message/metadata",
+                    "v": {"finish_details": {"type": finish_reason}},
+                },
             ]
         },
-        {"type": "server_ste_metadata", "metadata": {"message_id": assistant_message_id}},
+        {
+            "type": "server_ste_metadata",
+            "metadata": {"message_id": assistant_message_id},
+        },
         {"type": "message_stream_complete", "conversation_id": conversation_id},
     ]
 
@@ -128,10 +146,7 @@ def _top_level_id_only_stream_events(
         },
         {
             "v": [
-                *(
-                    {"p": "/message/content/parts/0", "v": part}
-                    for part in text_parts
-                ),
+                *({"p": "/message/content/parts/0", "v": part} for part in text_parts),
                 {"p": "/message/metadata", "v": {"finish_details": {"type": "stop"}}},
             ]
         },
@@ -234,13 +249,31 @@ class RedirectHandler(BaseHTTPRequestHandler):
 
 
 def _patch_chat_endpoints(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
-    monkeypatch.setattr(client_mod, "CHAT_REQUIREMENTS_URL", f"{base_url}/backend-api/sentinel/chat-requirements")
-    monkeypatch.setattr(client_mod, "CHAT_BACKEND_URL", f"{base_url}/backend-api/f/conversation")
-    monkeypatch.setattr(client_mod, "CHAT_CONVERSATION_PREPARE_URL", f"{base_url}/backend-api/f/conversation/prepare")
-    monkeypatch.setattr(client_mod, "CHAT_CONVERSATION_URL", f"{base_url}/backend-api/conversation/{{conversation_id}}")
-    monkeypatch.setattr(client_mod, "CHAT_CONVERSATIONS_URL", f"{base_url}/backend-api/conversations")
+    monkeypatch.setattr(
+        client_mod,
+        "CHAT_REQUIREMENTS_URL",
+        f"{base_url}/backend-api/sentinel/chat-requirements",
+    )
+    monkeypatch.setattr(
+        client_mod, "CHAT_BACKEND_URL", f"{base_url}/backend-api/f/conversation"
+    )
+    monkeypatch.setattr(
+        client_mod,
+        "CHAT_CONVERSATION_PREPARE_URL",
+        f"{base_url}/backend-api/f/conversation/prepare",
+    )
+    monkeypatch.setattr(
+        client_mod,
+        "CHAT_CONVERSATION_URL",
+        f"{base_url}/backend-api/conversation/{{conversation_id}}",
+    )
+    monkeypatch.setattr(
+        client_mod, "CHAT_CONVERSATIONS_URL", f"{base_url}/backend-api/conversations"
+    )
     monkeypatch.setattr(client_mod, "CHAT_FILES_URL", f"{base_url}/backend-api/files")
-    monkeypatch.setattr(client_mod, "CELSIUS_WS_USER_URL", f"{base_url}/celsius/ws/user")
+    monkeypatch.setattr(
+        client_mod, "CELSIUS_WS_USER_URL", f"{base_url}/celsius/ws/user"
+    )
 
 
 def _make_chat_handler(
@@ -328,7 +361,10 @@ def _make_chat_handler(
                     {
                         "v": [
                             {"p": "/message/content/parts/0", "v": "world"},
-                            {"p": "/message/metadata", "v": {"finish_details": {"type": "stop"}}},
+                            {
+                                "p": "/message/metadata",
+                                "v": {"finish_details": {"type": "stop"}},
+                            },
                         ]
                     },
                 ]
@@ -345,7 +381,9 @@ def _make_chat_handler(
                 state.setdefault("prepare_headers", []).append(
                     {key.lower(): value for key, value in self.headers.items()}
                 )
-                self._write_json(200, {"status": "ok", "conduit_token": "conduit-token"})
+                self._write_json(
+                    200, {"status": "ok", "conduit_token": "conduit-token"}
+                )
                 return
 
             self.send_response(404)
@@ -361,7 +399,9 @@ def _make_chat_handler(
                 )
                 return
             if self.path.startswith("/backend-api/conversations"):
-                state["conversations_get_calls"] = state.get("conversations_get_calls", 0) + 1
+                state["conversations_get_calls"] = (
+                    state.get("conversations_get_calls", 0) + 1
+                )
                 self._write_json(
                     200,
                     {
@@ -373,12 +413,17 @@ def _make_chat_handler(
                 )
                 return
             if self.path == "/backend-api/conversation/conv-123":
-                state["conversation_get_calls"] = state.get("conversation_get_calls", 0) + 1
+                state["conversation_get_calls"] = (
+                    state.get("conversation_get_calls", 0) + 1
+                )
                 conversation_statuses = state.get("conversation_get_statuses")
                 if isinstance(conversation_statuses, list) and conversation_statuses:
                     status_entry = conversation_statuses.pop(0)
                     if isinstance(status_entry, dict):
-                        self._write_json(int(status_entry.get("status", 200)), status_entry.get("payload") or {})
+                        self._write_json(
+                            int(status_entry.get("status", 200)),
+                            status_entry.get("payload") or {},
+                        )
                         return
                 conversation_payloads = state.get("conversation_get_payloads")
                 if isinstance(conversation_payloads, list) and conversation_payloads:
@@ -520,14 +565,18 @@ def test_media_string_local_path_is_supported(tmp_path) -> None:
     assert client._media_to_bytes(str(image_path)) == PNG_BYTES
 
 
-def test_generate_answer_uses_byte_length_for_difficulty(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_answer_uses_byte_length_for_difficulty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class FakeHash:
         def digest(self) -> bytes:
             return bytes.fromhex("0a0bffff")
 
     monkeypatch.setattr(client_mod.hashlib, "new", lambda *_args, **_kwargs: FakeHash())
 
-    _, solved = client_mod._generate_answer("seed", "0a0b", list(range(11)), max_attempts=1)
+    _, solved = client_mod._generate_answer(
+        "seed", "0a0b", list(range(11)), max_attempts=1
+    )
 
     assert solved is True
 
@@ -539,7 +588,9 @@ def test_send_rejects_invalid_reasoning_effort() -> None:
         client.send("hello", reasoning_effort="deep")
 
 
-def test_send_writes_stream_debug_trace(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_send_writes_stream_debug_trace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
     client.debug_trace_dir = tmp_path
@@ -686,7 +737,9 @@ def test_prepared_send_creates_new_chat_with_prepare_and_finalized_bundle(
     assert "conversation_id" not in payload
     headers = state["conversation_headers"][0]
     assert headers["x-conduit-token"] == "conduit-token"
-    assert headers["openai-sentinel-chat-requirements-token"] == "finalized-requirements"
+    assert (
+        headers["openai-sentinel-chat-requirements-token"] == "finalized-requirements"
+    )
     assert headers["openai-sentinel-proof-token"] == "finalized-proof"
     assert headers["openai-sentinel-turnstile-token"] == "finalized-turnstile"
 
@@ -745,7 +798,9 @@ def test_send_instant_mode_uses_minimal_payload_without_thinking_effort(
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        response = client.send("Reply with exactly: instant", reasoning_effort="instant")
+        response = client.send(
+            "Reply with exactly: instant", reasoning_effort="instant"
+        )
 
     payload = state["conversation_payloads"][0]
     assert response.text == "Hello world"
@@ -782,7 +837,9 @@ def test_send_ui_reasoning_modes_map_to_current_backend_values(
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        response = client.send("Reply with exactly: mapped", reasoning_effort=reasoning_effort)
+        response = client.send(
+            "Reply with exactly: mapped", reasoning_effort=reasoning_effort
+        )
 
     payload = state["conversation_payloads"][0]
     assert response.text == "Hello world"
@@ -793,7 +850,9 @@ def test_send_ui_reasoning_modes_map_to_current_backend_values(
     assert payload["thinking_effort"] == expected_effort
 
 
-def test_send_backend_error_raises_request_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_send_backend_error_raises_request_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
     state = {
@@ -811,7 +870,69 @@ def test_send_backend_error_raises_request_error(monkeypatch: pytest.MonkeyPatch
             client.send("fail please")
 
 
-def test_send_handles_richer_live_like_sse_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("canonical_text", "expected_callbacks"),
+    [("Hello world", ["Hello ", "world"]), ("Revised answer", ["Hello "])],
+)
+def test_interrupted_stream_uses_confirmed_readback_without_duplicate_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    canonical_text: str,
+    expected_callbacks: list[str],
+) -> None:
+    from types import SimpleNamespace
+
+    import chatgpt_web_adapter.legacy_client_core as core
+    from chatgpt_web_adapter.direct_stream_reconciliation import ReconciledAnswer
+
+    client = _build_client()
+    monkeypatch.setattr(
+        client, "_get_ready_requirements", lambda: ({"token": "test"}, None)
+    )
+    post_count = []
+    observations = []
+
+    class FakeProcess:
+        stdout = io.BytesIO(b'data: {"p":"/message/content/parts/0","v":"Hello "}\n')
+        stderr = io.BytesIO(b"terminated")
+
+        def wait(self, timeout=None):
+            return 1
+
+        def poll(self):
+            return 1
+
+    def popen(command, **kwargs):
+        post_count.append(command)
+        Path(command[command.index("-D") + 1]).write_text("HTTP/1.1 200 OK\r\n\r\n")
+        return FakeProcess()
+
+    def start(process, conversation_id, user_message_id, parent_message_id, temporary):
+        assert parent_message_id == "old"
+        observations.append((conversation_id, user_message_id, temporary))
+        return SimpleNamespace(
+            result=ReconciledAnswer("assistant-new", canonical_text),
+            activity=lambda: None,
+            stop=lambda: None,
+        )
+
+    monkeypatch.setattr(core.subprocess, "Popen", popen)
+    client._start_stalled_stream_reconciler = start
+    callbacks = []
+    response = client.send(
+        "test",
+        conversation={"conversation_id": "chat", "parent_message_id": "old"},
+        on_token=callbacks.append,
+    )
+    assert response.text == canonical_text
+    assert response.conversation.message_id == "assistant-new"
+    assert callbacks == expected_callbacks
+    assert len(post_count) == 1
+    assert observations[0][0] == "chat" and observations[0][1]
+
+
+def test_send_handles_richer_live_like_sse_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
     streamed_tokens: list[str] = []
@@ -826,7 +947,9 @@ def test_send_handles_richer_live_like_sse_stream(monkeypatch: pytest.MonkeyPatc
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        response = client.send("Reply with exactly: scan-ok", on_token=streamed_tokens.append)
+        response = client.send(
+            "Reply with exactly: scan-ok", on_token=streamed_tokens.append
+        )
 
     assert streamed_tokens == ["scan-", "ok"]
     assert response.text == "scan-ok"
@@ -839,7 +962,9 @@ def test_send_handles_richer_live_like_sse_stream(monkeypatch: pytest.MonkeyPatc
     assert response.request.observed_model == "gpt-5-3-mini"
 
 
-def test_send_event_callback_tolerates_live_like_sse_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_send_event_callback_tolerates_live_like_sse_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
     state = {
@@ -954,7 +1079,9 @@ def test_send_recovers_message_id_text_and_metadata_after_stream_handoff(
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        response = client.send("Reply with exactly: handoff-ok", reasoning_effort="high")
+        response = client.send(
+            "Reply with exactly: handoff-ok", reasoning_effort="high"
+        )
 
     assert state["conversation_get_calls"] == 1
     assert response.text == "handoff-ok"
@@ -991,7 +1118,10 @@ def test_send_emits_handoff_and_poll_events(
                         "author": {"role": "assistant"},
                         "recipient": "all",
                         "create_time": 2,
-                        "content": {"content_type": "text", "parts": ["handoff-events-ok"]},
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["handoff-events-ok"],
+                        },
                         "metadata": {
                             "model_slug": "gpt-5-5-thinking",
                             "thinking_effort": "extended",
@@ -1056,7 +1186,10 @@ def test_send_exposes_resume_diagnostics_after_stream_handoff(
                         "author": {"role": "assistant"},
                         "recipient": "all",
                         "create_time": 2,
-                        "content": {"content_type": "text", "parts": ["resume-diagnostics-ok"]},
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["resume-diagnostics-ok"],
+                        },
                         "metadata": {
                             "model_slug": "gpt-5-5-thinking",
                             "thinking_effort": "extended",
@@ -1072,7 +1205,9 @@ def test_send_exposes_resume_diagnostics_after_stream_handoff(
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        response = client.send("Reply with exactly: resume-diagnostics-ok", reasoning_effort="high")
+        response = client.send(
+            "Reply with exactly: resume-diagnostics-ok", reasoning_effort="high"
+        )
 
     assert response.text == "resume-diagnostics-ok"
     assert response.request.resume_kind == "topic"
@@ -1120,7 +1255,10 @@ def test_send_emits_ws_transport_probe_event_after_stream_handoff(
                         "author": {"role": "assistant"},
                         "recipient": "all",
                         "create_time": 2,
-                        "content": {"content_type": "text", "parts": ["transport-probe-ok"]},
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["transport-probe-ok"],
+                        },
                         "metadata": {
                             "model_slug": "gpt-5-5-thinking",
                             "thinking_effort": "extended",
@@ -1136,7 +1274,9 @@ def test_send_emits_ws_transport_probe_event_after_stream_handoff(
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
-        monkeypatch.setattr(client_mod, "CELSIUS_WS_USER_URL", f"{base_url}/celsius/ws/user")
+        monkeypatch.setattr(
+            client_mod, "CELSIUS_WS_USER_URL", f"{base_url}/celsius/ws/user"
+        )
         response = client.send(
             "Reply with exactly: transport-probe-ok",
             reasoning_effort="high",
@@ -1146,7 +1286,9 @@ def test_send_emits_ws_transport_probe_event_after_stream_handoff(
     assert response.text == "transport-probe-ok"
     event_types = [event["type"] for event in events]
     assert "stream_handoff_transport_probe" in event_types
-    probe_event = next(event for event in events if event["type"] == "stream_handoff_transport_probe")
+    probe_event = next(
+        event for event in events if event["type"] == "stream_handoff_transport_probe"
+    )
     assert probe_event["transport"] == "ws_topic"
     assert probe_event["success"] is True
     assert probe_event["websocket_url_present"] is True
@@ -1199,13 +1341,22 @@ def test_send_uses_ws_topic_stream_after_stream_handoff(
         state["finish_reason"] = "stop"
         if on_event is not None:
             on_event({"type": "stream_handoff_ws_connected", "topic_id": topic_id})
-            on_event({"type": "raw_ws_event", "topic_id": topic_id, "raw": '{"mock":true}', "parsed": {"mock": True}})
+            on_event(
+                {
+                    "type": "raw_ws_event",
+                    "topic_id": topic_id,
+                    "raw": '{"mock":true}',
+                    "parsed": {"mock": True},
+                }
+            )
             on_event({"type": "raw_ws_done", "topic_id": topic_id})
         if on_token is not None:
             on_token("ws-")
             on_token("stream-ok")
 
-    monkeypatch.setattr(adapter.ChatGPTWebClient, "_stream_handoff_via_ws_topic", fake_ws_stream)
+    monkeypatch.setattr(
+        adapter.ChatGPTWebClient, "_stream_handoff_via_ws_topic", fake_ws_stream
+    )
 
     with _serve(_make_chat_handler(state)) as base_url:
         _patch_chat_endpoints(monkeypatch, base_url)
@@ -1225,7 +1376,9 @@ def test_send_uses_ws_topic_stream_after_stream_handoff(
     assert "stream_handoff_ws_connected" in event_types
     assert "raw_ws_event" in event_types
     assert "raw_ws_done" in event_types
-    recovery_mode_event = next(event for event in events if event["type"] == "stream_handoff_recovery_mode")
+    recovery_mode_event = next(
+        event for event in events if event["type"] == "stream_handoff_recovery_mode"
+    )
     assert recovery_mode_event["preferred_transport"] == "ws_topic"
     assert recovery_mode_event["recovery_mode"] == "ws_topic_stream"
 
@@ -1255,7 +1408,10 @@ def test_send_polls_conversation_until_handoff_reply_appears(
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["Reply with exactly: polled-ok"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["Reply with exactly: polled-ok"],
+                            },
                         }
                     }
                 },
@@ -1302,7 +1458,9 @@ def test_send_polls_conversation_until_handoff_reply_appears(
     assert "conversation_poll_started" in event_types
     assert "conversation_poll_attempt" in event_types
     assert "conversation_poll_completed" in event_types
-    recovery_mode_event = next(event for event in events if event["type"] == "stream_handoff_recovery_mode")
+    recovery_mode_event = next(
+        event for event in events if event["type"] == "stream_handoff_recovery_mode"
+    )
     assert recovery_mode_event["preferred_transport"] == "ws_topic"
     assert recovery_mode_event["recovery_mode"] == "poll_recovery"
     assert recovery_mode_event["reason"] == "topic_transport_not_implemented"
@@ -1346,7 +1504,7 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                             "recipient": "all",
                             "create_time": 1,
                             "content": {"content_type": "text", "parts": ["stream me"]},
-                        }
+                        },
                     },
                     "assistant-final": {
                         "parent": "user-new",
@@ -1361,7 +1519,7 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                                 "thinking_effort": "extended",
                                 "async_status": "running",
                             },
-                        }
+                        },
                     },
                 },
             },
@@ -1387,7 +1545,7 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                             "recipient": "all",
                             "create_time": 1,
                             "content": {"content_type": "text", "parts": ["stream me"]},
-                        }
+                        },
                     },
                     "assistant-final": {
                         "parent": "user-new",
@@ -1402,7 +1560,7 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                                 "thinking_effort": "extended",
                                 "async_status": "running",
                             },
-                        }
+                        },
                     },
                 },
             },
@@ -1428,7 +1586,7 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                             "recipient": "all",
                             "create_time": 1,
                             "content": {"content_type": "text", "parts": ["stream me"]},
-                        }
+                        },
                     },
                     "assistant-final": {
                         "parent": "user-new",
@@ -1437,13 +1595,16 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 2,
-                            "content": {"content_type": "text", "parts": ["partial done"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["partial done"],
+                            },
                             "metadata": {
                                 "model_slug": "gpt-5-5-thinking",
                                 "thinking_effort": "extended",
                                 "finish_details": {"type": "stop"},
                             },
-                        }
+                        },
                     },
                 },
             },
@@ -1467,7 +1628,9 @@ def test_send_streams_poll_recovery_text_deltas_after_handoff(
 
     assert response.text == "partial done"
     assert streamed_tokens == ["partial", " done"]
-    delta_events = [event for event in events if event["type"] == "conversation_poll_stream_delta"]
+    delta_events = [
+        event for event in events if event["type"] == "conversation_poll_stream_delta"
+    ]
     assert [event["delta"] for event in delta_events] == ["partial", " done"]
 
 
@@ -1496,7 +1659,10 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["stale-old-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["stale-old-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
                         }
                     }
@@ -1512,7 +1678,10 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["stale-old-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["stale-old-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
                         }
                     },
@@ -1523,8 +1692,11 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 2,
-                            "content": {"content_type": "text", "parts": ["fresh prompt"]},
-                        }
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["fresh prompt"],
+                            },
+                        },
                     },
                 },
             },
@@ -1538,7 +1710,10 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["stale-old-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["stale-old-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
                         }
                     },
@@ -1549,8 +1724,11 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 2,
-                            "content": {"content_type": "text", "parts": ["fresh prompt"]},
-                        }
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["fresh prompt"],
+                            },
+                        },
                     },
                     "assistant-final": {
                         "parent": "user-new",
@@ -1559,13 +1737,16 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 3,
-                            "content": {"content_type": "text", "parts": ["fresh-final-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["fresh-final-reply"],
+                            },
                             "metadata": {
                                 "model_slug": "gpt-5-5-thinking",
                                 "thinking_effort": "extended",
                                 "finish_details": {"type": "stop"},
                             },
-                        }
+                        },
                     },
                 },
             },
@@ -1592,7 +1773,9 @@ def test_send_to_existing_conversation_does_not_return_stale_assistant_reply_aft
     event_types = [event["type"] for event in events]
     assert "conversation_poll_started" in event_types
     assert "conversation_poll_completed" in event_types
-    attempt_events = [event for event in events if event["type"] == "conversation_poll_attempt"]
+    attempt_events = [
+        event for event in events if event["type"] == "conversation_poll_attempt"
+    ]
     assert attempt_events
     assert attempt_events[0]["lifecycle_status"] == "user_last_message"
 
@@ -1622,7 +1805,10 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["very-old-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["very-old-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
                         }
                     },
@@ -1633,8 +1819,11 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 2,
-                            "content": {"content_type": "text", "parts": ["old prompt"]},
-                        }
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["old prompt"],
+                            },
+                        },
                     },
                     "assistant-old-current": {
                         "parent": "user-old",
@@ -1643,9 +1832,12 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 3,
-                            "content": {"content_type": "text", "parts": ["previous-visible-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["previous-visible-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
-                        }
+                        },
                     },
                 },
             },
@@ -1659,7 +1851,10 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 1,
-                            "content": {"content_type": "text", "parts": ["very-old-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["very-old-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
                         }
                     },
@@ -1670,8 +1865,11 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 2,
-                            "content": {"content_type": "text", "parts": ["old prompt"]},
-                        }
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["old prompt"],
+                            },
+                        },
                     },
                     "assistant-old-current": {
                         "parent": "user-old",
@@ -1680,9 +1878,12 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 3,
-                            "content": {"content_type": "text", "parts": ["previous-visible-reply"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["previous-visible-reply"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
-                        }
+                        },
                     },
                     "user-new": {
                         "parent": "assistant-old-current",
@@ -1691,8 +1892,11 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "user"},
                             "recipient": "all",
                             "create_time": 4,
-                            "content": {"content_type": "text", "parts": ["fresh prompt"]},
-                        }
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["fresh prompt"],
+                            },
+                        },
                     },
                     "assistant-final": {
                         "parent": "user-new",
@@ -1701,9 +1905,12 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
                             "author": {"role": "assistant"},
                             "recipient": "all",
                             "create_time": 5,
-                            "content": {"content_type": "text", "parts": ["fresh-final-reply-2"]},
+                            "content": {
+                                "content_type": "text",
+                                "parts": ["fresh-final-reply-2"],
+                            },
                             "metadata": {"finish_details": {"type": "stop"}},
-                        }
+                        },
                     },
                 },
             },
@@ -1726,7 +1933,9 @@ def test_send_to_existing_conversation_ignores_older_branch_assistant_before_par
 
     assert response.text == "fresh-final-reply-2"
     assert response.conversation.message_id == "assistant-final"
-    attempt_events = [event for event in events if event["type"] == "conversation_poll_attempt"]
+    attempt_events = [
+        event for event in events if event["type"] == "conversation_poll_attempt"
+    ]
     assert attempt_events
     latest_ids = {event.get("latest_message_id") for event in attempt_events}
     assert "assistant-older" not in latest_ids
@@ -1842,7 +2051,9 @@ def test_approve_pending_action_posts_prepare_and_polls_conversation(
                                         "actions": [
                                             {
                                                 "type": "allow",
-                                                "allow": {"target_message_id": "assistant-target"},
+                                                "allow": {
+                                                    "target_message_id": "assistant-target"
+                                                },
                                             }
                                         ]
                                     },
@@ -1905,9 +2116,14 @@ def test_approve_pending_action_posts_prepare_and_polls_conversation(
     stream_payload = state["approval_stream_payloads"][0]
     assert stream_payload["client_prepare_state"] == "success"
     assert stream_payload["parent_message_id"] == "tool-leaf"
-    assert stream_payload["messages"][0]["author"] == {"role": "tool", "name": "api_tool.call_tool"}
+    assert stream_payload["messages"][0]["author"] == {
+        "role": "tool",
+        "name": "api_tool.call_tool",
+    }
     assert stream_payload["messages"][0]["recipient"] == "all"
-    assert stream_payload["messages"][0]["metadata"]["jit_plugin_data"]["from_client"] == {
+    assert stream_payload["messages"][0]["metadata"]["jit_plugin_data"][
+        "from_client"
+    ] == {
         "type": "allow",
         "target_message_id": "assistant-target",
         "remember_answer": False,
@@ -1965,7 +2181,9 @@ def test_approve_pending_action_missing_pending_descriptor_raises_stage_specific
             )
 
 
-def test_approve_pending_action_can_skip_polling(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_approve_pending_action_can_skip_polling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
     state = {
@@ -2006,7 +2224,9 @@ def test_approve_pending_action_can_skip_polling(monkeypatch: pytest.MonkeyPatch
                                         "actions": [
                                             {
                                                 "type": "allow",
-                                                "allow": {"target_message_id": "assistant-target"},
+                                                "allow": {
+                                                    "target_message_id": "assistant-target"
+                                                },
                                             }
                                         ]
                                     },
@@ -2040,11 +2260,15 @@ def test_wait_and_approve_pending_actions_stops_when_conversation_becomes_idle(
     responses = [
         adapter.ChatResponse(
             text="created file 1",
-            conversation=adapter.ChatConversation(conversation_id="conv-123", message_id="assistant-1"),
+            conversation=adapter.ChatConversation(
+                conversation_id="conv-123", message_id="assistant-1"
+            ),
         ),
         adapter.ChatResponse(
             text="created file 2",
-            conversation=adapter.ChatConversation(conversation_id="conv-123", message_id="assistant-2"),
+            conversation=adapter.ChatConversation(
+                conversation_id="conv-123", message_id="assistant-2"
+            ),
         ),
     ]
     payloads = [
@@ -2063,16 +2287,37 @@ def test_wait_and_approve_pending_actions_stops_when_conversation_becomes_idle(
                                 "from_server": {
                                     "type": "confirm_action",
                                     "body": {
-                                        "actions": [{"type": "allow", "allow": {"target_message_id": "a1"}}]
+                                        "actions": [
+                                            {
+                                                "type": "allow",
+                                                "allow": {"target_message_id": "a1"},
+                                            }
+                                        ]
                                     },
                                 }
                             }
                         },
                     },
                 },
-                "a1": {"message": {"id": "a1", "author": {"role": "assistant"}, "recipient": "api_tool.call_tool"}},
-                "a1-final": {"message": {"id": "a1-final", "author": {"role": "assistant"}, "recipient": "all", "content": {"content_type": "text", "parts": ["created file 1"]}}},
-            }
+                "a1": {
+                    "message": {
+                        "id": "a1",
+                        "author": {"role": "assistant"},
+                        "recipient": "api_tool.call_tool",
+                    }
+                },
+                "a1-final": {
+                    "message": {
+                        "id": "a1-final",
+                        "author": {"role": "assistant"},
+                        "recipient": "all",
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["created file 1"],
+                        },
+                    }
+                },
+            },
         },
         {
             "conversation_id": "conv-123",
@@ -2089,16 +2334,37 @@ def test_wait_and_approve_pending_actions_stops_when_conversation_becomes_idle(
                                 "from_server": {
                                     "type": "confirm_action",
                                     "body": {
-                                        "actions": [{"type": "allow", "allow": {"target_message_id": "a2"}}]
+                                        "actions": [
+                                            {
+                                                "type": "allow",
+                                                "allow": {"target_message_id": "a2"},
+                                            }
+                                        ]
                                     },
                                 }
                             }
                         },
                     },
                 },
-                "a2": {"message": {"id": "a2", "author": {"role": "assistant"}, "recipient": "api_tool.call_tool"}},
-                "a2-final": {"message": {"id": "a2-final", "author": {"role": "assistant"}, "recipient": "all", "content": {"content_type": "text", "parts": ["created file 2"]}}},
-            }
+                "a2": {
+                    "message": {
+                        "id": "a2",
+                        "author": {"role": "assistant"},
+                        "recipient": "api_tool.call_tool",
+                    }
+                },
+                "a2-final": {
+                    "message": {
+                        "id": "a2-final",
+                        "author": {"role": "assistant"},
+                        "recipient": "all",
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["created file 2"],
+                        },
+                    }
+                },
+            },
         },
         {
             "conversation_id": "conv-123",
@@ -2109,28 +2375,45 @@ def test_wait_and_approve_pending_actions_stops_when_conversation_becomes_idle(
                         "id": "assistant-final",
                         "author": {"role": "assistant"},
                         "recipient": "all",
-                        "content": {"content_type": "text", "parts": ["created file 2"]},
+                        "content": {
+                            "content_type": "text",
+                            "parts": ["created file 2"],
+                        },
                         "metadata": {"finish_details": {"type": "stop"}},
                     }
                 }
-            }
+            },
         },
     ]
     approve_calls: list[str] = []
 
-    monkeypatch.setattr(client, "_get_conversation_payload", lambda _cid: payloads.pop(0))
-    monkeypatch.setattr(client, "_get_recent_conversation_summary", lambda _cid: {"id": "conv-123", "async_status": None})
+    monkeypatch.setattr(
+        client, "_get_conversation_payload", lambda _cid: payloads.pop(0)
+    )
+    monkeypatch.setattr(
+        client,
+        "_get_recent_conversation_summary",
+        lambda _cid: {"id": "conv-123", "async_status": None},
+    )
 
     def fake_approve(conversation, **_kwargs):
-        approve_calls.append(str(adapter.ChatConversation.from_dict(
-            conversation.to_dict() if isinstance(conversation, adapter.ChatConversation) else conversation
-        ).conversation_id))
+        approve_calls.append(
+            str(
+                adapter.ChatConversation.from_dict(
+                    conversation.to_dict()
+                    if isinstance(conversation, adapter.ChatConversation)
+                    else conversation
+                ).conversation_id
+            )
+        )
         return responses.pop(0)
 
     monkeypatch.setattr(client, "approve_pending_action", fake_approve)
 
     response = client.wait_and_approve_pending_actions(
-        adapter.ChatConversation(conversation_id="conv-123", message_id="assistant-old"),
+        adapter.ChatConversation(
+            conversation_id="conv-123", message_id="assistant-old"
+        ),
         settle_delay=0.0,
     )
 
@@ -2152,13 +2435,17 @@ def test_send_and_auto_approve_resolves_new_conversation_id(
             return [{"id": "conv-old"}]
         return [{"id": "conv-new"}, {"id": "conv-old"}]
 
-    monkeypatch.setattr(client, "_list_recent_conversations", fake_list_recent_conversations)
+    monkeypatch.setattr(
+        client, "_list_recent_conversations", fake_list_recent_conversations
+    )
     monkeypatch.setattr(
         client,
         "send",
         lambda *args, **kwargs: adapter.ChatResponse(
             text="",
-            conversation=adapter.ChatConversation(conversation_id=None, message_id="assistant-prompt"),
+            conversation=adapter.ChatConversation(
+                conversation_id=None, message_id="assistant-prompt"
+            ),
         ),
     )
     captured: dict[str, Any] = {}
@@ -2168,7 +2455,9 @@ def test_send_and_auto_approve_resolves_new_conversation_id(
         captured["kwargs"] = kwargs
         return adapter.ChatResponse(
             text="approved final",
-            conversation=adapter.ChatConversation(conversation_id="conv-new", message_id="assistant-final"),
+            conversation=adapter.ChatConversation(
+                conversation_id="conv-new", message_id="assistant-final"
+            ),
         )
 
     monkeypatch.setattr(client, "wait_and_approve_pending_actions", fake_wait)
@@ -2210,7 +2499,11 @@ def test_wait_and_approve_pending_actions_verifies_after_idle(
         },
     }
     monkeypatch.setattr(client, "_get_conversation_payload", lambda _cid: payload)
-    monkeypatch.setattr(client, "_get_recent_conversation_summary", lambda _cid: {"id": "conv-123", "async_status": None})
+    monkeypatch.setattr(
+        client,
+        "_get_recent_conversation_summary",
+        lambda _cid: {"id": "conv-123", "async_status": None},
+    )
 
     response = client.wait_and_approve_pending_actions(
         adapter.ChatConversation(conversation_id="conv-123"),
@@ -2225,7 +2518,9 @@ def test_wait_and_approve_pending_actions_verifies_after_idle(
     ]
 
 
-def test_send_cleans_up_process_on_callback_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_send_cleans_up_process_on_callback_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = _build_client()
     client.auth.accessToken = "test-token"
 
