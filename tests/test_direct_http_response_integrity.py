@@ -48,7 +48,9 @@ def test_replacement_does_not_repeat_incomplete_word(batched):
     replacement = patch(prefix, "replace")
     if batched:
         replacement = {"o": "patch", "v": [replacement]}
-    final, emitted = assemble([snapshot(""), patch(prefix), replacement, patch("ники.")])
+    final, emitted = assemble(
+        [snapshot(""), patch(prefix), replacement, patch("ники.")]
+    )
     assert final == prefix + "ники."
     assert emitted == final
 
@@ -62,7 +64,9 @@ def test_nonprefix_snapshot_revision_is_final_even_without_retractable_callback(
 
 
 def test_nonprefix_patch_revision_with_subsequent_append():
-    final, emitted = assemble([snapshot("old"), patch("new", "replace"), patch(" text")])
+    final, emitted = assemble(
+        [snapshot("old"), patch("new", "replace"), patch(" text")]
+    )
     assert final == "new text"
     assert emitted == "old"
 

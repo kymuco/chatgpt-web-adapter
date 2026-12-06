@@ -15,7 +15,6 @@ from chatgpt_web_adapter.response_integrity import (
 )
 from chatgpt_web_adapter.types import ChatConversation, ChatResponse
 
-
 IDS = dict(conversation_id="chat", user_id="user", message_id="final")
 
 
