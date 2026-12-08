@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from .auth import CHAT_URL, DEFAULT_AUTH_FILE, build_base_headers, load_auth_data
 from .exceptions import AuthError, MediaError, RequestError
+from .governed_transport import GovernedTransportError, active_boundary
 from .model_detection import (
     detect_model_from_conversation_payload,
     detect_reasoning_effort_from_conversation_payload,
@@ -640,6 +641,7 @@ class ChatGPTWebClient:
         persist_cookies: bool = True,
         follow_redirects: bool = False,
     ) -> tuple[int, bytes, str]:
+        boundary = active_boundary(self)
         payload_path: str | None = None
         status = 0
         raw_body = b""
@@ -650,7 +652,7 @@ class ChatGPTWebClient:
         with tempfile.NamedTemporaryFile(delete=False) as header_file:
             header_path = header_file.name
         try:
-            if body is not None:
+            if body is not None and boundary is None:
                 with tempfile.NamedTemporaryFile(delete=False) as payload_file:
                     payload_file.write(body)
                     payload_path = payload_file.name
@@ -659,10 +661,15 @@ class ChatGPTWebClient:
                 url,
                 headers,
                 header_path,
-                payload_path,
+                "-" if boundary is not None and body is not None else payload_path,
                 follow_redirects=follow_redirects,
             )
-            result = subprocess.run(command, capture_output=True)
+            if boundary is None:
+                result = subprocess.run(command, capture_output=True)
+            else:
+                command = boundary.launch(method=method.upper(), url=url, body=body,
+                    command=command, redirects=follow_redirects)
+                result = subprocess.run(command, input=body, capture_output=True)
             raw_body = result.stdout
             return_code = result.returncode
             stderr_text = result.stderr.decode("utf-8", errors="replace")
@@ -675,6 +682,8 @@ class ChatGPTWebClient:
             # nonzero code after receiving HTTP headers. Never parse, accept
             # cookies from, or treat that partial response as successful.
             if return_code != 0:
+                if boundary is not None:
+                    raise GovernedTransportError("controlled transport failed; do not replay")
                 error_text = (
                     f"curl failed: exit_code={return_code}; http_status={status}"
                 )
@@ -687,6 +696,8 @@ class ChatGPTWebClient:
                         "transport_timeout" if return_code == 28 else "transport"
                     ),
                 )
+            if boundary is not None:
+                boundary.http_result(status, raw_body)
             if persist_cookies:
                 self._update_cookies_from_text(header_text)
             return status, raw_body, header_text
@@ -2601,6 +2612,7 @@ class ChatGPTWebClient:
             "tpp",
         }:
             raise ValueError("conversation_origin must be flora or tpp")
+        boundary = active_boundary(self)
         normalized_effort = self._normalize_reasoning_effort(reasoning_effort)
         resolved_model = self._resolve_model(model, reasoning_effort)
         from .sentinel_bundle import prepared_send_active
@@ -2760,7 +2772,7 @@ class ChatGPTWebClient:
                 }
             )
         headers = self._build_headers(header_overrides)
-        if use_prepared_sentinel:
+        if use_prepared_sentinel and boundary is None:
             refill = getattr(self, "start_sentinel_bundle_refill", None)
             if callable(refill):
                 refill(on_event=on_event)
@@ -2806,24 +2818,40 @@ class ChatGPTWebClient:
                 if on_token is not None:
                     on_token(token)
 
-            with tempfile.NamedTemporaryFile(delete=False) as payload_file:
-                payload_file.write(
-                    json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            if boundary is None:
+                with tempfile.NamedTemporaryFile(delete=False) as payload_file:
+                    payload_file.write(
+                        json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                    )
+                    payload_path = payload_file.name
+                command = self._build_curl_command(
+                    "POST",
+                    CHAT_BACKEND_URL,
+                    headers,
+                    header_path,
+                    payload_path,
+                    no_buffer=True,
                 )
-                payload_path = payload_file.name
-            command = self._build_curl_command(
-                "POST",
-                CHAT_BACKEND_URL,
-                headers,
-                header_path,
-                payload_path,
-                no_buffer=True,
-            )
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            else:
+                body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                command = self._build_curl_command(
+                    "POST", CHAT_BACKEND_URL, headers, header_path, "-", no_buffer=True,
+                )
+                command = boundary.launch(method="POST", url=CHAT_BACKEND_URL, body=body,
+                    command=command, redirects=False, generation=True)
+                process = subprocess.Popen(command, stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                assert process.stdin is not None
+                try:
+                    if process.stdin.write(body) != len(body):
+                        raise GovernedTransportError("controlled body write incomplete")
+                finally:
+                    process.stdin.close()
             start_reconciler = getattr(self, "_start_stalled_stream_reconciler", None)
             if callable(start_reconciler):
                 try:
@@ -2872,6 +2900,8 @@ class ChatGPTWebClient:
                     isinstance(event_payload, dict)
                     and event_payload.get("type") == "stream_handoff"
                 ):
+                    if boundary is not None:
+                        raise GovernedTransportError("controlled stream handoff refused; do not replay")
                     options = event_payload.get("options")
                     self._capture_handoff_option_diagnostics(options, state)
                     if state.get(
@@ -2979,6 +3009,8 @@ class ChatGPTWebClient:
             )
             self._update_cookies_from_text(header_text)
             status = self._extract_status_code(header_text)
+            if boundary is not None and (status != 200 or return_code != 0):
+                raise GovernedTransportError("controlled generation failed; do not replay")
             if status >= 400:
                 body_text = b"".join(error_body).decode("utf-8", errors="replace")
                 error_text = f"backend status={status}: {body_text[:300]}"
@@ -3047,6 +3079,11 @@ class ChatGPTWebClient:
         recovered_message_id = state.get("message_id") or state.get("parent_message_id")
         recovered_observed_model = state.get("observed_model")
         recovered_observed_reasoning_effort = state.get("observed_reasoning_effort")
+        if boundary is not None and (
+            not recovered_text or not recovered_conversation_id or not recovered_message_id
+            or recovered_message_id == parent_message_id
+        ):
+            raise GovernedTransportError("controlled generation identity incomplete; do not replay")
         allow_global_recovery_fallback = not bool(conversation_id)
         if (
             not ws_handoff_consumed

@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from .browserless_stream import parse_event
 from .client import ChatGPTWebClient
 from .exceptions import RequestError
+from .governed_transport import GovernedTransportBoundary, GovernedTransportError, active_boundary
 from .response_integrity import verify_canonical_turn
 from .sentinel_requirements import build_sentinel_prepare_headers
 from .sentinel_transaction import FinalizedSentinelBundle, _validate_finalize_response
@@ -259,7 +260,12 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
 
     def _js(self, data: dict[str, Any]) -> dict[str, Any]:
         if not self.protocol_module.is_file():
+            if active_boundary(self) is not None:
+                raise GovernedTransportError("controlled turn requires existing local protocol module")
             fetch_protocol_module(self.curl_bin, self.protocol_module)
+        if (active_boundary(self) is not None
+                and hashlib.sha256(self.protocol_module.read_bytes()).hexdigest() != MODULE_HASH):
+            raise GovernedTransportError("controlled protocol module identity differs")
         data = {
             **data,
             "modulePath": str(self.protocol_module.resolve()),
@@ -534,6 +540,31 @@ class BrowserlessHTTPClient(ChatGPTWebClient):
         )
         reconciler.start()
         return reconciler
+
+    def send_governed(self, prompt: str, *, model: str, boundary: GovernedTransportBoundary):
+        """Opt-in one fresh persistent text turn; caller owns durable authority."""
+        if type(boundary) is not GovernedTransportBoundary:
+            raise TypeError("exact governed boundary required")
+        with self._browserless_lock, boundary.scope(self, prompt, model):
+            from .model_registry import resolve_model
+            thread = getattr(self, "_sentinel_bundle_refill_thread", None)
+            module = getattr(self, "protocol_module", None)
+            if (getattr(self, "_browserless_sending", False)
+                    or (thread is not None and thread.is_alive())
+                    or getattr(self, "_read_auth_refresh_allowed", False)
+                    or getattr(self, "_browser_auth_sync_allowed", False)
+                    or resolve_model(model, None) != model
+                    or not isinstance(module, Path) or not module.is_file()
+                    or hashlib.sha256(module.read_bytes()).hexdigest() != MODULE_HASH):
+                raise GovernedTransportError("controlled client preflight refused")
+            with suppress_web_session_debug_trace():
+                response = self.send(prompt, model=model, temporary=False,
+                    conversation=None, media=None, verify_final_text=False,
+                    reconcile_stalled_stream=False, on_dispatch_identity=boundary.record_dispatch,
+                    on_event=boundary.record_event)
+                boundary.bind_response(response)
+                normalized = self._get_conversation_payload(response.conversation.conversation_id)
+                return boundary.finish(normalized)
 
     def send(
         self,
